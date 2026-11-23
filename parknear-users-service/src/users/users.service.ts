@@ -28,6 +28,16 @@ import {
 
 const TIPOS_ASIGNABLES: readonly TipoAsignable[] = ['conductor', 'controlador', 'admin'];
 
+/** 403 con `codigo` (como en los demás servicios) para que la app muestre el aviso adecuado. */
+function superAdminProtegido(message: string) {
+  return new ForbiddenException({
+    statusCode: 403,
+    error: 'Forbidden',
+    codigo: 'SUPER_ADMIN_PROTEGIDO',
+    message,
+  });
+}
+
 /** Quién hace la petición, según su token (ver JwtStrategy). */
 export interface Solicitante {
   id: string;
@@ -196,7 +206,7 @@ export class UsersService {
    * Un conductor solo edita su propia cuenta y nunca su tipo ni su estado:
    * antes cualquiera con token de conductor podía volverse admin.
    * Un admin puede cambiar el tipo de cualquiera menos el suyo, para no
-   * quedarse sin acceso al panel por error.
+   * quedarse sin acceso al panel por error. El super admin tiene reglas propias.
    */
   private validarPermisosDeEdicion(
     existing: UserRecord,
@@ -215,6 +225,9 @@ export class UsersService {
         'Solo un administrador puede cambiar el tipo o el estado de una cuenta',
       );
     }
+    if (existing.super_admin) {
+      this.protegerSuperAdmin(existing, updateDto, solicitante);
+    }
     if (cambiaTipo && !TIPOS_ASIGNABLES.includes(updateDto.tipo_usuario as TipoAsignable)) {
       throw new BadRequestException(
         `Tipo de usuario inválido. Usa: ${TIPOS_ASIGNABLES.join(', ')}`,
@@ -226,6 +239,36 @@ export class UsersService {
     if (cambiaEstado && !estadoUsuarioEnum.enumValues.includes(updateDto.estado!)) {
       throw new BadRequestException(
         `Estado inválido. Usa: ${estadoUsuarioEnum.enumValues.join(', ')}`,
+      );
+    }
+  }
+
+  /**
+   * Siempre queda un admin que puede entrar: al super admin nadie lo elimina, lo desactiva
+   * ni le cambia el tipo, ni siquiera él mismo. Sus datos solo los edita él: con su correo o
+   * su contraseña, otro admin podría quedarse con la cuenta.
+   */
+  private protegerSuperAdmin(
+    existing: UserRecord,
+    updateDto: UpdateUserDto,
+    solicitante: Solicitante,
+  ) {
+    if (existing.id !== solicitante.id) {
+      throw superAdminProtegido(
+        'Solo el super admin puede modificar su propia cuenta.',
+      );
+    }
+    if (
+      updateDto.tipo_usuario !== undefined &&
+      updateDto.tipo_usuario !== 'admin'
+    ) {
+      throw superAdminProtegido(
+        'El super admin no puede dejar de ser administrador.',
+      );
+    }
+    if (updateDto.estado !== undefined && updateDto.estado !== 'activo') {
+      throw superAdminProtegido(
+        'El super admin no se puede eliminar ni desactivar.',
       );
     }
   }
@@ -255,6 +298,7 @@ export class UsersService {
       celular: user.celular,
       estado: user.estado,
       tipo_usuario: user.tipo_usuario,
+      super_admin: user.super_admin,
       fecha_creacion: user.fecha_creacion,
       fecha_actualizacion: user.fecha_actualizacion,
     };

@@ -190,8 +190,18 @@ Los datos comunes viven en `usuarios`. El rol se expresa con una fila en `conduc
 ### 5.4 Permisos de edición (users-service)
 
 - Un conductor solo edita **su propia cuenta**, y nunca su tipo ni su estado (403).
-- El admin edita a cualquiera.
+- El admin edita a cualquiera, menos al super admin.
 - Los valores inválidos de tipo o estado dan 400.
+
+### 5.5 Super admin
+
+Es una cuenta de administrador que nunca se puede borrar, para que siempre haya un admin que pueda entrar. Se marca con `admin.super_admin = true` (migración `004_super_admin_y_borrar_zonas.sql`).
+- **Nadie** la puede eliminar, desactivar ni cambiar de tipo, ni siquiera ella misma: 403 `SUPER_ADMIN_PROTEGIDO`.
+- **Sus datos** (nombre, correo, celular, contraseña) solo los edita ella. Otro admin recibe 403 `SUPER_ADMIN_PROTEGIDO`, porque con el correo o la contraseña podría quedarse con la cuenta.
+- **Hay a lo sumo una.** Lo garantiza un índice único parcial (`ux_admin_un_super_admin`).
+- **Se elige en la base, nunca desde la API.** La migración la asigna por correo. `super_admin` en el cuerpo de un `PATCH` se ignora.
+- **La base la protege también.** El CHECK `ck_admin_super_admin_vigente` impide marcar `eliminado` su fila de `admin`, que es lo que hace cambiarle el tipo.
+- `GET /users` y `GET /users/:email` devuelven `super_admin` (boolean) en cada usuario.
 
 ---
 
@@ -240,7 +250,7 @@ Maneja usuarios y **vehículos**: los vehículos viven en este servicio.
 | `GET /zonas/:id` | público | Una zona |
 | `POST /zonas` | ADMIN | Crea una zona (`latitud`, `longitud`, `indicaciones`, `capacidad`, `capacidad_total`). |
 | `PATCH /zonas/:id` | ADMIN | Edita una zona |
-| `DELETE /zonas/:id` | ADMIN | Borra una zona |
+| `DELETE /zonas/:id` | ADMIN | Borra una zona aunque tenga reservas. Sus reservas se conservan sin zona (`id_zona` null), y se borran sus asignaciones a encargados (`zonas_controladores`) y sus horarios. Responde `{ message, reservas_sin_zona, encargados_desasignados }`, o 404. Las reservas en curso no se cancelan: el job las vence o completa como siempre, y ningún encargado las ve ya. |
 
 Una zona tiene dos números:
 - `capacidad_total`: los cupos físicos.
@@ -333,7 +343,7 @@ usuarios (id uuid PK, documento_identidad UQ, email UQ, celular UQ, nombres, con
    │              │ 1
    │              └──── N vehiculos (placa PK, id_conductor FK, marca, color)
    ├──── 0..1 controladores (id PK/FK, estado)
-   ├──── 0..1 admin (id PK/FK, estado)
+   ├──── 0..1 admin (id PK/FK, estado, super_admin: a lo sumo uno, ver §5.5)
    └──── N solicitudes_soporte ── N mensajes_soporte            (sin uso)
 
 zonas_azules (id serial PK, latitud, longitud, indicaciones, capacidad, capacidad_total)
@@ -342,7 +352,7 @@ zonas_azules (id serial PK, latitud, longitud, indicaciones, capacidad, capacida
 
 reservas (id serial PK,
           id_conductor → conductores   ON DELETE RESTRICT,
-          id_zona      → zonas_azules  ON DELETE RESTRICT,
+          id_zona      → zonas_azules  ON DELETE SET NULL (migración 004),
           id_vehiculo  → vehiculos.placa ON DELETE SET NULL,
           fecha_real_inicio, fecha_fin, precio decimal(7,2) ≥ 0,
           estado, fecha_creacion, fecha_actualizacion)

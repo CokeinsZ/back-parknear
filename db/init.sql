@@ -79,8 +79,17 @@ CREATE TABLE IF NOT EXISTS controladores (
 
 CREATE TABLE IF NOT EXISTS admin (
   id UUID PRIMARY KEY REFERENCES usuarios (id) ON DELETE CASCADE ON UPDATE CASCADE,
-  estado estado_usuario NOT NULL DEFAULT 'activo'
+  estado estado_usuario NOT NULL DEFAULT 'activo',
+  -- La cuenta que nadie puede eliminar, desactivar ni cambiar de tipo, y que solo ella edita
+  -- (lo hace cumplir users-service). Su fila nunca se marca 'eliminado' (= cambiarle el tipo).
+  -- Igual que db/migrations/004_super_admin_y_borrar_zonas.sql.
+  super_admin BOOLEAN NOT NULL DEFAULT false,
+  CONSTRAINT ck_admin_super_admin_vigente CHECK (NOT super_admin OR estado <> 'eliminado')
 );
+
+-- A lo sumo un super admin. En una base nueva no hay ninguno: se elige con
+-- UPDATE admin SET super_admin = true WHERE id = '<id del admin>';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_admin_un_super_admin ON admin ((true)) WHERE super_admin;
 
 CREATE TABLE IF NOT EXISTS solicitudes_soporte (
   id SERIAL PRIMARY KEY,
@@ -134,7 +143,8 @@ CREATE TABLE IF NOT EXISTS horario_zona (
 CREATE TABLE IF NOT EXISTS reservas (
   id SERIAL PRIMARY KEY,
   id_conductor UUID REFERENCES conductores (id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  id_zona INTEGER REFERENCES zonas_azules (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  -- Borrar la zona conserva la reserva como historial, sin zona (migración 004).
+  id_zona INTEGER REFERENCES zonas_azules (id) ON DELETE SET NULL ON UPDATE CASCADE,
   id_vehiculo VARCHAR(10) REFERENCES vehiculos (placa) ON DELETE SET NULL ON UPDATE CASCADE,
   -- Llegada confirmada por el encargado (placa verificada). NULL = no ha llegado.
   fecha_real_inicio TIMESTAMP,

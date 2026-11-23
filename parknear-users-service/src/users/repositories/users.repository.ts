@@ -51,6 +51,9 @@ const tipoUsuarioSql = sql<TipoUsuario>`case
   when ${admin.id} is not null then 'admin'
 end`;
 
+/** Si es el super admin. Su fila de admin siempre es vigente (CHECK en la base). */
+const superAdminSql = sql<boolean>`coalesce(${admin.super_admin}, false)`;
+
 export interface UserRecord {
   id: string;
   documento_identidad: string;
@@ -65,6 +68,8 @@ export interface UserRecord {
   fecha_creacion: Date;
   fecha_actualizacion: Date;
   tipo_usuario: TipoUsuario;
+  /** El super admin no se puede eliminar, desactivar ni cambiar de tipo; solo él se edita. */
+  super_admin: boolean;
 }
 
 export interface VehiculoRecord {
@@ -110,7 +115,11 @@ export class UsersRepository {
   /** `usuarios` con su `tipo_usuario` resuelto en la misma consulta (sin una consulta por usuario). */
   private consultaUsuarios(db: Db = this.db) {
     return db
-      .select({ ...getTableColumns(usuarios), tipo_usuario: tipoUsuarioSql })
+      .select({
+        ...getTableColumns(usuarios),
+        tipo_usuario: tipoUsuarioSql,
+        super_admin: superAdminSql,
+      })
       .from(usuarios)
       .leftJoin(
         conductores,
@@ -172,6 +181,8 @@ export class UsersRepository {
         return {
           ...usuario,
           tipo_usuario: input.tipo_usuario ?? null,
+          // El super admin se elige en la base, nunca al crear.
+          super_admin: false,
         };
       });
     } catch (error: unknown) {

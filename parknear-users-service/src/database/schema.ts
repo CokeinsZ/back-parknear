@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, pgEnum, pgTable, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgEnum, pgTable, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
 export const estadoUsuarioEnum = pgEnum('estado_usuario', [
   'activo',
@@ -59,6 +59,11 @@ export const admin = pgTable('admin', {
     .primaryKey()
     .references(() => usuarios.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
   estado: estadoUsuarioEnum('estado').notNull().default('activo'),
+  /**
+   * La cuenta que nadie puede eliminar, desactivar ni cambiar de tipo, y que solo ella edita.
+   * Hay a lo sumo una. Se elige en la base (db/migrations/004), nunca desde la API.
+   */
+  super_admin: boolean('super_admin').notNull().default(false),
 });
 
 /** Zonas de cada controlador. Aquí solo se usa para quitárselas cuando deja de serlo. */

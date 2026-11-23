@@ -11,6 +11,8 @@ import { DrizzleService } from 'src/database/drizzle.service';
 import {
   controladores,
   estadoZonaEnum,
+  horario_zona,
+  reservas,
   reservasEnCurso,
   zonas_azules,
   zonas_controladores,
@@ -252,16 +254,53 @@ export class ZonasService {
     return this.findOne(id);
   }
 
-  async remove(id: number) {
-    const [zona] = await this.drizzleService.db
-      .delete(zonas_azules)
-      .where(eq(zonas_azules.id, id))
-      .returning();
+  /**
+   * Borra la zona aunque tenga reservas. Sus reservas se conservan como historial, sin zona
+   * (`id_zona` null), y se borran sus asignaciones a encargados y sus horarios.
+   *
+   * Las reservas en curso no se cancelan: el job las vence o las completa como siempre, y el
+   * conductor puede cancelarlas o terminarlas. Ningún encargado las ve ya (no tienen zona).
+   *
+   * Bloquea la zona igual que `update` y que reservations al crear una reserva: quien
+   * intente reservar en ella mientras se borra espera, y luego recibe ZONA_NO_EXISTE.
+   * La base hace lo mismo por su cuenta (ON DELETE SET NULL y CASCADE, migración 004); aquí
+   * va explícito para devolver los conteos.
+   */
+  async remove(id: number): Promise<{
+    message: string;
+    reservas_sin_zona: number;
+    encargados_desasignados: number;
+  }> {
+    return this.drizzleService.db.transaction(async (tx) => {
+      const [zona] = await tx
+        .select({ id: zonas_azules.id })
+        .from(zonas_azules)
+        .where(eq(zonas_azules.id, id))
+        .for('update');
+      if (!zona) throw new NotFoundException('Zona no encontrada');
 
-    if (!zona) {
-      throw new NotFoundException('Zona no encontrada');
-    }
-    return { message: 'Zona eliminada' };
+      // Sin tocar `fecha_actualizacion`: el job la usa para decidir el aviso "no llegaste",
+      // y moverla le enviaría ese aviso a reservas canceladas hace tiempo.
+      const sinZona = await tx
+        .update(reservas)
+        .set({ id_zona: null })
+        .where(eq(reservas.id_zona, id))
+        .returning({ id: reservas.id });
+
+      const desasignados = await tx
+        .delete(zonas_controladores)
+        .where(eq(zonas_controladores.id_zona, id))
+        .returning({ id: zonas_controladores.id_controlador });
+
+      await tx.delete(horario_zona).where(eq(horario_zona.id_zona, id));
+      await tx.delete(zonas_azules).where(eq(zonas_azules.id, id));
+
+      return {
+        message: 'Zona eliminada',
+        reservas_sin_zona: sinZona.length,
+        encargados_desasignados: desasignados.length,
+      };
+    });
   }
 
   /** Cambia el estado de la zona. Las reservas que ya están en curso no se tocan. */

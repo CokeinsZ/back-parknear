@@ -86,11 +86,15 @@ export class ZonasController {
     return this.zonasService.update(Number(id), updateZonaDto);
   }
 
+  /**
+   * DELETE /zonas/:id -> { message, reservas_sin_zona, encargados_desasignados } | 404.
+   * Borra la zona aunque tenga reservas: quedan sin zona (historial) y se le quita a sus encargados.
+   */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.zonasService.remove(Number(id));
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.zonasService.remove(id);
   }
 
   /** PATCH /zonas/:id/estado { estado } -> la zona | 404 | 400 ESTADO_ZONA_INVALIDO */

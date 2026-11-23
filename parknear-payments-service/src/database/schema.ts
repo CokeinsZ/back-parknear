@@ -101,8 +101,9 @@ export const reservas = pgTable('reservas', {
     onDelete: 'restrict',
     onUpdate: 'cascade',
   }),
+  /** null si la zona se borró: la reserva se conserva como historial (migración 004). */
   id_zona: integer('id_zona').references(() => zonasAzules.id, {
-    onDelete: 'restrict',
+    onDelete: 'set null',
     onUpdate: 'cascade',
   }),
   id_vehiculo: varchar('id_vehiculo', { length: 10 }).references(() => vehiculos.placa, {

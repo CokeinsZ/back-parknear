@@ -77,6 +77,18 @@ export const horario_zona = pgTable('horario_zona', {
   ];
 });
 
+/**
+ * Solo lo que zones necesita de `reservas` (la tabla completa está en reservations-service):
+ * al borrar una zona, sus reservas se conservan sin zona.
+ */
+export const reservas = pgTable('reservas', {
+  id: serial('id').primaryKey(),
+  id_zona: integer('id_zona').references(() => zonas_azules.id, {
+    onDelete: 'set null',
+    onUpdate: 'cascade',
+  }),
+});
+
 /*
  * Vistas de db/migrations/001_cupos_calculados.sql (solo lectura). existing(): drizzle-kit
  * no intenta crearlas.
